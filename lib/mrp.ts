@@ -1,10 +1,11 @@
 export type MrpMaterial = {
   system_stock: number
   fg_stock?: number | null
-  pending_grn_qty?: number | null
+  physical_stock?: number | null
   min_level: number
   norm_days?: number | null
   lead_time_days?: number | null
+  pack_qty?: number | null
 }
 
 export type MonthlySchedule = {
@@ -14,6 +15,11 @@ export type MonthlySchedule = {
   gross_schedule: number
   net_mrp: number
   working_days: number
+  day1_req?: number | null
+  day2_req?: number | null
+  day3_req?: number | null
+  day4_req?: number | null
+  day5_req?: number | null
   week1_qty: number
   week2_qty: number
   week3_qty: number
@@ -49,15 +55,27 @@ const number = (value: unknown) => {
 }
 
 export function calculateMrp(material: MrpMaterial, schedule?: MonthlySchedule | null, purchaseOrders: PurchaseOrder[] = [], today = new Date()) {
-  const totalAvailableStock = number(material.system_stock) + number(material.fg_stock) + number(material.pending_grn_qty)
+  const totalSapStock = number(material.system_stock) + number(material.fg_stock)
+  const stockDiff = material.physical_stock == null ? 0 : totalSapStock - number(material.physical_stock)
+  const effectiveStock = Math.max(0, totalSapStock - Math.max(0, stockDiff))
   const netMrp = number(schedule?.net_mrp)
   const workingDays = number(schedule?.working_days)
   const dailyAskingRate = netMrp > 0 && workingDays > 0 ? netMrp / workingDays : 0
+  const requirements = [schedule?.day1_req, schedule?.day2_req, schedule?.day3_req, schedule?.day4_req, schedule?.day5_req].map(value => value == null ? dailyAskingRate : Math.max(0, number(value)))
+  let remaining = effectiveStock
+  const dispatchDays = requirements.map(requirement => {
+    const dispatch = Math.max(0, requirement - remaining)
+    remaining = Math.max(0, remaining - requirement)
+    return dispatch
+  })
+  const total5DayDispatch = dispatchDays.reduce((sum, value) => sum + value, 0)
+  const packQty = number(material.pack_qty)
+  const boxesRequired = packQty > 0 ? Math.ceil(total5DayDispatch / packQty) : total5DayDispatch
   const leadTimeDays = number(material.lead_time_days)
   const totalNormDays = leadTimeDays + number(material.norm_days)
   const requiredNormQty = Math.ceil(dailyAskingRate * totalNormDays)
-  const coverageDays = dailyAskingRate > 0 ? totalAvailableStock / dailyAskingRate : 999
-  const netShortQty = Math.max(0, requiredNormQty - totalAvailableStock)
+  const coverageDays = dailyAskingRate > 0 ? effectiveStock / dailyAskingRate : 999
+  const netShortQty = Math.max(0, requiredNormQty - effectiveStock)
   const openOrders = purchaseOrders.filter(po => po.po_status.trim().toLowerCase() === 'open')
   const totalOpenPoBalance = openOrders.reduce((total, po) => total + number(po.balance_qty), 0)
   const alerts: PoAlert[] = []
@@ -69,9 +87,9 @@ export function calculateMrp(material: MrpMaterial, schedule?: MonthlySchedule |
     return Number.isFinite(date) && date >= todayUtc && date <= todayUtc + 15 * 86400000
   })) alerts.push('PO Expiring Soon')
   let alertStatus: StockStatus = 'Green'
-  if (totalAvailableStock <= 0 && netMrp > 0) alertStatus = 'Black'
-  else if (coverageDays < leadTimeDays || totalAvailableStock < number(material.min_level)) alertStatus = 'Red'
-  else if (totalAvailableStock < requiredNormQty) alertStatus = 'Yellow'
-  else if (requiredNormQty > 0 && totalAvailableStock > requiredNormQty * 1.8) alertStatus = 'Blue'
-  return { totalAvailableStock, dailyAskingRate, totalNormDays, requiredNormQty, coverageDays, netShortQty, totalOpenPoBalance, poAlerts: alerts, alertStatus }
+  if (effectiveStock <= 0 && (netMrp > 0 || total5DayDispatch > 0)) alertStatus = 'Black'
+  else if (coverageDays < leadTimeDays || effectiveStock < number(material.min_level)) alertStatus = 'Red'
+  else if (effectiveStock < requiredNormQty) alertStatus = 'Yellow'
+  else if (requiredNormQty > 0 && effectiveStock > requiredNormQty * 1.8) alertStatus = 'Blue'
+  return { totalSapStock, stockDiff, effectiveStock, totalAvailableStock: effectiveStock, requirements, dispatchDays, total5DayDispatch, boxesRequired, dailyAskingRate, totalNormDays, requiredNormQty, coverageDays, netShortQty, totalOpenPoBalance, poAlerts: alerts, alertStatus }
 }
