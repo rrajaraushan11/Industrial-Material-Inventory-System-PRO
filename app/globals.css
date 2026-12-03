@@ -1,0 +1,12 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@theme inline { --font-sans: var(--font-geist), Arial, sans-serif; --font-mono: var(--font-geist-mono), monospace; --color-background: #f8fafc; --color-foreground: #0f172a; --color-card: #ffffff; --color-primary: #2457c5; --color-muted: #64748b; --color-border: #e2e8f0; }
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #f8fafc; color: #0f172a; font-size: 14px; }
+button, input, select, textarea { font: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; opacity: .55; }
+input, select, textarea { outline: none; }
+input:focus, select:focus, textarea:focus { border-color: #2457c5; box-shadow: 0 0 0 3px #2457c51a; }
+:focus-visible { outline: 2px solid #2457c5; outline-offset: 2px; }
